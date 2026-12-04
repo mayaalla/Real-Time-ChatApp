@@ -322,11 +322,23 @@ export function createApp(): Application {
   //    explodes unexpectedly, the server won't crash — it sends a
   //    clean error message to the client instead.
   app.use((err: HttpError, _req: Request, res: Response, _next: NextFunction) => {
-    // Use the error's status code if available, otherwise default to 500
-    // Use the error's message if available, otherwise show a generic message
-    res.status(err?.status ?? 500).json({
+    const statusCode = err?.status && err.status >= 400 && err.status < 500
+      ? err.status
+      : 500;
+    const isServerError = statusCode >= 500;
+
+    console.error("[http] Unhandled request error", {
+      name: err?.name ?? "Error",
+      code: (err as HttpError & { code?: string })?.code,
+      statusCode,
+    });
+
+    res.status(statusCode).json({
       ok: false,
-      message: err?.message ?? "Server error",
+      ...(isServerError ? { code: "INTERNAL_SERVER_ERROR" } : {}),
+      message: isServerError
+        ? "Something went wrong. Please try again."
+        : err?.message ?? "Request could not be completed.",
     });
   });
 

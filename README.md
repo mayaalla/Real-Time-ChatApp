@@ -82,6 +82,30 @@ npm run dev
 
 Open [http://localhost:5173](http://localhost:5173). Register two accounts in separate browser sessions to try a conversation. The frontend example file sets both the REST and Socket.IO URLs to `http://localhost:4000`.
 
+## Run with Docker
+
+Docker Compose runs the frontend and API in containers. PostgreSQL and Redis are **not** started locally: the API connects to your external Neon database and Upstash Redis.
+
+Make sure `backend/.env` contains your real `DATABASE_URL` (Neon's pooled URL), `DIRECT_URL` (Neon's direct URL), separate JWT secrets, and `REDIS_URL` (Upstash's `rediss://` TCP URL). Never put real credentials in a Dockerfile, Compose file, or frontend variable.
+
+Build and start the app from the repository root:
+
+```bash
+docker compose build
+docker compose up -d
+docker compose ps
+```
+
+Open [http://localhost:5173](http://localhost:5173). The frontend container serves the built Vite app through Nginx; the API is available at [http://localhost:4000](http://localhost:4000), with health status at `/api/health`. Compose checks API health against Neon. View logs with `docker compose logs -f backend` and stop the app with `docker compose down`.
+
+Migrations are deliberately not run automatically when the API starts. If you have pending Prisma migrations, apply them explicitly before starting the app:
+
+```bash
+docker compose --profile tools run --rm migrate
+```
+
+This command changes the Neon schema by applying pending migrations. For a deployed frontend/API on different hosts, set `VITE_API_URL` and `VITE_SOCKET_URL` to the browser-reachable API origin and `CORS_ORIGIN` to the frontend origin, then rebuild the frontend image. Vite embeds those two URLs at build time; container-only hostnames such as `http://backend:4000` will not work in a user's browser.
+
 ## Tests
 
 From `backend/`, run `npx vitest run` for the backend tests and `npm run typecheck` for TypeScript checking. From `frontend/`, run `npm run build` to check the frontend and produce a production build. The current backend suite covers conversation access, message edits and deletion, receipts, typing, and client message cache behavior. **All 32 tests, backend type checking, and the frontend build passed** during this README update.

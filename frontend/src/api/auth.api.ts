@@ -79,12 +79,19 @@ export async function fetchMe(token: string): Promise<{
       body:        JSON.stringify(credentials),
     });
   
-    const json = await res.json();
+    const json = await res.json().catch(() => null);
   
-    if (!json.ok) {
+    if (!res.ok) {
       // The server sends back { ok: false, message: "...", code: "..." }
       // We throw the message so the UI can display it to the user.
-      throw new Error(json.message ?? "Login failed");
+      const message = res.status >= 500
+        ? "Something went wrong. Please try again."
+        : json?.message ?? "Login failed";
+      throw new Error(message);
+    }
+
+    if (!json?.ok) {
+      throw new Error("Login failed");
     }
   
     return json.data;
