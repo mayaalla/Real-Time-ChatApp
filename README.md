@@ -1,53 +1,117 @@
 # Hadra (هدرة)
 
-Hadra is a browser-based chat app for one-to-one and group conversations. It lets people exchange messages in real time while keeping delivery status, unread activity, and conversation history in sync. The name comes from the Algerian Darija word for “talk.”
+**Hadra** is a browser-based chat application for one-to-one and group conversations. It lets people exchange messages in real time while keeping delivery status, unread activity, and conversation history synchronized.
 
-**Live demo:** https://real-time-chat-app-xi-liart.vercel.app/
-Test user : text@example.com      Password: testtest
+The name comes from the Algerian Darija word for “talk.”
 
-![Hadra chat interface showing a conversation, message status, and the conversation list](chat.png)
+**Live demo:** [Try Hadra](https://real-time-chat-app-xi-liart.vercel.app/)
+
+**Demo account:** `text@example.com`  
+**Password:** `testtest`
+
+> This demo account is public. Please don’t use it for personal or sensitive information.
 
 ## Features
 
 - Register, sign in, search for people, and start private or group conversations.
-- Send messages instantly with online presence, typing indicators, delivery and read status, and unread counts.
-- Edit or delete your own messages and load older messages as you scroll.
+- Send messages with online presence, typing indicators, delivery and read status, and unread counts.
+- Edit or delete your own messages.
+- Load older messages as you scroll through a conversation.
 - Reconnect after a dropped connection and synchronize missed messages without duplicating them.
 - Share image or document attachments when Cloudinary is configured.
 
-## Tech stack and decisions
+## Architecture
 
-- **Frontend:** React, TypeScript, Vite, and Tailwind CSS build the interface. Zustand manages client state, while TanStack Query manages server data.
-- **API and real-time messaging:** Node.js and Express serve the API, Socket.IO delivers live updates, and Zod validates inputs.
-- **Data and scaling:** PostgreSQL and Prisma model users, conversation membership, messages, and read receipts. Redis tracks presence and carries Socket.IO events between server instances.
-- **Authentication:** Short-lived access tokens and refresh tokens in HTTP-only cookies keep sessions active.
-- **Attachments:** The API issues signed upload details so files can upload directly to Cloudinary.
+Hadra separates regular application requests from live communication:
 
-### Engineering decisions
+```text
+Browser
+  ├── React client ── REST API ── PostgreSQL
+  │         └──────── Socket.IO ── Realtime server
+  │                                    └── Redis
+  └── Signed attachment upload ── Cloudinary
+```
 
-- I load older messages using a cursor, so new messages do not shift the next batch of history.
-- I mark deleted messages instead of removing their rows. This keeps chat order and read receipts intact.
-- I check conversation membership before someone reads messages or joins a live chat room.
-- I store refresh tokens in PostgreSQL so I can revoke a session when someone logs out.
+- **REST API:** Handles application requests and persisted data.
+- **Socket.IO:** Delivers live messages, presence, typing activity, and receipt updates.
+- **PostgreSQL:** Stores users, conversations, memberships, messages, and read receipts.
+- **Redis:** Tracks presence and distributes Socket.IO events between server instances.
+- **Cloudinary:** Stores attachments uploaded directly by the browser using signed upload details.
 
-## Engineering highlight
+## Tech stack
 
-**Challenge:** A connection can drop after a message reaches the server but before the sender receives confirmation. Retrying with a new ID would create a duplicate.
+| Area | Technologies |
+|---|---|
+| Frontend | React, TypeScript, Vite, Tailwind CSS |
+| Client state | Zustand, TanStack Query |
+| Backend | Node.js, Express, Socket.IO |
+| Validation | Zod |
+| Database and ORM | PostgreSQL, Prisma |
+| Realtime coordination | Redis |
+| Attachments | Cloudinary |
+| Testing | Vitest |
 
-**Solution:** The client generates a message UUID before sending it. The Socket.IO handler [upserts by that ID](backend/src/realtime/handlers/message.ts), and the client [merges incoming messages by ID](frontend/src/utils/messageCache.ts).
+## Engineering decisions
 
-**Result:** Retrying the same message reuses its database row, while the UI reconciles the optimistic message with the server response.
+### Cursor-based message history
+
+Older messages are loaded using a cursor rather than an offset. New messages can arrive while someone is viewing a conversation; cursor pagination keeps the next history request anchored to the correct point instead of shifting with the changing list.
+
+### Idempotent message delivery
+
+The client creates a message UUID before sending. If the connection drops after the server saves a message but before the client receives confirmation, the client can retry with the same ID. The server upserts by that ID, and the client merges by ID, preventing duplicate messages while reconciling optimistic UI state with the server response.
+
+### Soft deletion
+
+Deleted messages are marked rather than removed from the database. This preserves conversation ordering and keeps related records, such as read receipts, consistent.
+
+### Authorization at realtime boundaries
+
+Conversation membership is checked before a user reads messages or joins a live chat room. This applies access control to realtime operations as well as regular application requests.
+
+### Revocable refresh sessions
+
+Access tokens are short-lived, and refresh tokens are stored in PostgreSQL. Persisting refresh tokens makes it possible to revoke a session when a user logs out, rather than relying only on a token that remains valid until expiry.
+
+### Clear division of client data responsibilities
+
+Zustand manages client-side application state, while TanStack Query manages server data. This separates interactive UI state from data fetched and synchronized with the API.
+
+### Direct, signed attachment uploads
+
+The API provides signed upload details so the browser can upload files directly to Cloudinary. This avoids routing file contents through the API server while keeping the signing secret on the server.
+
+## API and realtime interface
+
+Hadra uses two communication styles for different jobs:
+
+| Interface | Responsibility |
+|---|---|
+| REST API | Application requests and persisted data |
+| Socket.IO | Live messages, presence, typing indicators, and delivery/read updates |
+
+Inputs are validated with Zod. Access to conversations is checked against membership before protected conversation data or realtime rooms are accessed.
 
 ## Run locally
 
-Requires **Node.js 22.12+** (or 20.19+), PostgreSQL, and Redis. Create an empty PostgreSQL database first. The commands below use the default frontend and API ports, **5173** and **4000**.
+### Prerequisites
+
+- Node.js **22.12+** or **20.19+**
+- PostgreSQL
+- Redis
+
+Create an empty PostgreSQL database before starting the API.
+
+### 1. Clone the repository
 
 ```bash
 git clone https://github.com/mayaalla/Real-Time-ChatApp.git
 cd Real-Time-ChatApp
 ```
 
-Create `backend/.env` with your own connection strings and two **different** random JWT secrets of at least 32 characters. For local PostgreSQL, `DATABASE_URL` and `DIRECT_URL` can point to the same database; hosted providers may supply separate pooled and direct URLs.
+### 2. Configure the backend environment
+
+Provide the following values to the backend. For local PostgreSQL, `DATABASE_URL` and `DIRECT_URL` can use the same connection string. Some hosted providers supply separate pooled and direct database URLs.
 
 ```dotenv
 PORT=4000
@@ -59,36 +123,55 @@ JWT_ACCESS_SECRET=
 JWT_REFRESH_SECRET=
 ```
 
-Generate secrets with `openssl rand -hex 32`. To enable attachments, also set `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET` in `backend/.env`.
-
-Start the API in one terminal:
+Use two different random JWT secrets of at least 32 characters. Generate local secrets with:
 
 ```bash
-cd backend
+openssl rand -hex 32
+```
+
+To enable attachments, also provide `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET`.
+
+Never commit real credentials or expose secrets in frontend variables.
+
+### 3. Start the API
+
+Run these commands from the backend project:
+
+```bash
 npm ci
 npm run db:generate
 npm run db:deploy
 npm run dev
 ```
 
-Start the frontend in another terminal from the repository root:
+The API runs on port `4000` by default.
+
+### 4. Start the frontend
+
+In a second terminal, run these commands from the frontend project:
 
 ```bash
-cd frontend
 npm ci
 cp .env.example .env
 npm run dev
 ```
 
-Open [http://localhost:5173](http://localhost:5173). Register two accounts in separate browser sessions to try a conversation. The frontend example file sets both the REST and Socket.IO URLs to `http://localhost:4000`.
+The frontend runs on [http://localhost:5173](http://localhost:5173). Its example configuration points the REST API and Socket.IO client to `http://localhost:4000`.
+
+Register two accounts in separate browser sessions to try a conversation.
 
 ## Run with Docker
 
-Docker Compose runs the frontend and API in containers. PostgreSQL and Redis are **not** started locally: the API connects to your external Neon database and Upstash Redis.
+Docker Compose runs the frontend and API in containers. PostgreSQL and Redis are not started locally; the API connects to an external Neon database and Upstash Redis.
 
-Make sure `backend/.env` contains your real `DATABASE_URL` (Neon's pooled URL), `DIRECT_URL` (Neon's direct URL), separate JWT secrets, and `REDIS_URL` (Upstash's `rediss://` TCP URL). Never put real credentials in a Dockerfile, Compose file, or frontend variable.
+Provide the API with:
 
-Build and start the app from the repository root:
+- `DATABASE_URL` using Neon’s pooled connection URL
+- `DIRECT_URL` using Neon’s direct connection URL
+- Separate `JWT_ACCESS_SECRET` and `JWT_REFRESH_SECRET` values
+- `REDIS_URL` using Upstash’s `rediss://` TCP URL
+
+Build and start the application from the project root:
 
 ```bash
 docker compose build
@@ -96,20 +179,45 @@ docker compose up -d
 docker compose ps
 ```
 
-Open [http://localhost:5173](http://localhost:5173). The frontend container serves the built Vite app through Nginx; the API is available at [http://localhost:4000](http://localhost:4000), with health status at `/api/health`. Compose checks API health against Neon. View logs with `docker compose logs -f backend` and stop the app with `docker compose down`.
+Open [http://localhost:5173](http://localhost:5173). The frontend is served through Nginx, and the API is available at [http://localhost:4000](http://localhost:4000). The API health check is available at `/api/health`.
 
-Migrations are deliberately not run automatically when the API starts. If you have pending Prisma migrations, apply them explicitly before starting the app:
+View service logs with:
+
+```bash
+docker compose logs -f backend
+```
+
+Stop the application with:
+
+```bash
+docker compose down
+```
+
+Migrations are not run automatically when the API starts. Apply pending Prisma migrations explicitly before starting the application:
 
 ```bash
 docker compose --profile tools run --rm migrate
 ```
 
-This command changes the Neon schema by applying pending migrations. For a deployed frontend/API on different hosts, set `VITE_API_URL` and `VITE_SOCKET_URL` to the browser-reachable API origin and `CORS_ORIGIN` to the frontend origin, then rebuild the frontend image. Vite embeds those two URLs at build time; container-only hostnames such as `http://backend:4000` will not work in a user's browser.
+> This migration command changes the Neon database schema. For a frontend and API deployed on different hosts, set `VITE_API_URL` and `VITE_SOCKET_URL` to the browser-accessible API origin, and set `CORS_ORIGIN` to the frontend origin. Rebuild the frontend image after changing its Vite variables: those values are embedded at build time. Container-only hostnames such as `http://backend:4000` are not accessible from a user’s browser.
 
-## Tests
+## Tests and validation
 
-From `backend/`, run `npx vitest run` for the backend tests and `npm run typecheck` for TypeScript checking. From `frontend/`, run `npm run build` to check the frontend and produce a production build. The current backend suite covers conversation access, message edits and deletion, receipts, typing, and client message cache behavior. **All 32 tests, backend type checking, and the frontend build passed** during this README update.
+Run the backend tests and type check from the backend project:
+
+```bash
+npx vitest run
+npm run typecheck
+```
+
+Build the frontend from the frontend project:
+
+```bash
+npm run build
+```
+
+The backend test suite covers conversation access, message edits and deletion, receipts, typing, and client message-cache behavior. The project validation reported for this version is **32 passing tests**, a successful backend type check, and a successful frontend build.
 
 ## Contact
 
-[mayaalla on GitHub](https://github.com/mayaalla)
+[ mayaalla on GitHub ](https://github.com/mayaalla)
