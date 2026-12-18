@@ -22,6 +22,14 @@ The name comes from the Algerian Darija word for “talk.”
 - Reconnect after a dropped connection and synchronize missed messages without duplicating them.
 - Share image or document attachments when Cloudinary is configured.
 
+## Authentication and authorization
+
+- Users register and sign in to access Hadra.
+- Short-lived access tokens and refresh tokens in HTTP-only cookies maintain sessions.
+- Refresh tokens are stored so sessions can be revoked on logout.
+- Conversation membership is checked before users can read messages or join live chat rooms.
+- Users can edit or delete only their own messages.
+
 ## Architecture
 
 Hadra separates regular application requests from live communication:
