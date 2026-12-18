@@ -11,6 +11,8 @@ The name comes from the Algerian Darija word for “talk.”
 
 > This demo account is public. Please don’t use it for personal or sensitive information.
 
+![Hadra chat interface showing a conversation, message status, and conversation list](chat.png)
+
 ## Features
 
 - Register, sign in, search for people, and start private or group conversations.
